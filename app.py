@@ -25,6 +25,8 @@ import traceback
 
 from datetime import datetime, timezone
 
+from agent_team import run_agent_team
+
 # ================================================================
 # OPTIONAL LIBRARIES
 # ================================================================
@@ -2090,6 +2092,141 @@ with st.expander("🎯 Client Finder — find potential design clients", expande
                 )
     else:
         st.info("Run a search to see public business leads here. No prospect list is generated until you search.")
+
+
+# ================================================================
+# FAHIM AI AGENT TEAM — APPROVAL-FIRST BUSINESS WORKFLOW
+# ================================================================
+
+with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expanded=False):
+    st.caption(
+        "Five specialist agents analyse one prospect, develop a design brief, "
+        "draft an outreach message, and run a final quality review. Nothing is sent."
+    )
+
+    saved_prospects = st.session_state.get("fahim_prospect_results", [])
+    prospect_labels = ["Manual entry"]
+    for i, item in enumerate(saved_prospects):
+        prospect_labels.append(
+            f"{i + 1}. {item.get('title', 'Business')} — {item.get('url', '')}"
+        )
+
+    selected_label = st.selectbox(
+        "Start with a Client Finder result or enter a business manually",
+        prospect_labels,
+        key="agent_team_selected_prospect"
+    )
+    selected_index = prospect_labels.index(selected_label)
+    selected_prospect = (
+        saved_prospects[selected_index - 1] if selected_index > 0 else {}
+    )
+
+    default_name = selected_prospect.get("title", "")
+    default_website = selected_prospect.get("url", "")
+    default_evidence = selected_prospect.get("body", "")
+
+    agent_col1, agent_col2 = st.columns(2)
+    with agent_col1:
+        agent_business_name = st.text_input(
+            "Business name", value=default_name, key="agent_team_business_name"
+        )
+        agent_website = st.text_input(
+            "Website / public source URL",
+            value=default_website,
+            key="agent_team_website"
+        )
+        agent_location = st.text_input(
+            "Country / city", placeholder="Portugal · Vila Nova de Milfontes",
+            key="agent_team_location"
+        )
+    with agent_col2:
+        agent_business_type = st.text_input(
+            "Business type", placeholder="Independent café / restaurant",
+            key="agent_team_business_type"
+        )
+        agent_goal = st.text_input(
+            "Business goal", value="Find a relevant design opportunity and prepare a first-contact pitch",
+            key="agent_team_goal"
+        )
+
+    agent_evidence = st.text_area(
+        "Public evidence / notes (paste what you can verify)",
+        value=default_evidence,
+        height=120,
+        key="agent_team_evidence"
+    )
+    agent_services = st.text_input(
+        "Services to offer",
+        value="Restaurant menu design, social media graphics, posters, photo editing, branding, logos and short-form video editing",
+        key="agent_team_services"
+    )
+
+    st.warning(
+        "A run makes five separate AI model requests. Provider pricing and limits depend "
+        "on the model and API account configured in Streamlit Secrets. Check your provider "
+        "balance/pricing first. This workflow does not send messages or publish designs."
+    )
+    agent_cost_ack = st.checkbox(
+        "I understand this run makes five model requests and may use paid API credits.",
+        key="agent_team_cost_ack"
+    )
+
+    if st.button(
+        "Run the 5-Agent Team",
+        type="primary",
+        use_container_width=True,
+        disabled=not agent_cost_ack
+    ):
+        if not agent_business_name.strip() or not agent_website.strip() or not agent_evidence.strip():
+            st.error("Enter a business name, a source URL, and evidence before running the team.")
+        else:
+            prospect_payload = {
+                "business_name": agent_business_name.strip(),
+                "website": agent_website.strip(),
+                "location": agent_location.strip() or "Not supplied",
+                "business_type": agent_business_type.strip() or "Not verified",
+                "evidence": agent_evidence.strip(),
+                "services": agent_services.strip(),
+                "goal": agent_goal.strip(),
+            }
+            try:
+                with st.spinner("Five agents are working in sequence. This may take a few minutes..."):
+                    st.session_state["fahim_agent_team_results"] = run_agent_team(
+                        prospect_payload, run_text_providers
+                    )
+                    st.session_state["fahim_agent_team_prospect"] = prospect_payload
+                st.success("Agent Team completed. Review the Chief Agent's final audit before taking action.")
+            except Exception as error:
+                st.error("Agent Team stopped: " + str(error))
+                st.caption("A failed run may still have used API credits for requests completed before the error.")
+
+    team_results = st.session_state.get("fahim_agent_team_results", [])
+    if team_results:
+        st.divider()
+        st.markdown("### Agent activity report")
+        for stage in team_results:
+            with st.expander(
+                f"{stage['step']}. {stage['agent']} — {stage['purpose']}",
+                expanded=(stage["agent"] == "Chief Agent")
+            ):
+                st.markdown(stage["output"])
+
+        report_payload = {
+            "business": st.session_state.get("fahim_agent_team_prospect", {}),
+            "agents": team_results,
+            "notice": "Draft analysis only. Verify facts and manually approve any outreach. No message was sent."
+        }
+        st.download_button(
+            "Download Agent Team report (JSON)",
+            data=json.dumps(report_payload, ensure_ascii=False, indent=2),
+            file_name="fahim-agent-team-report.json",
+            mime="application/json",
+            use_container_width=True
+        )
+        st.caption(
+            "Results remain in this app session and can be downloaded. "
+            "They are not yet saved to a dedicated persistent Agent database."
+        )
 
 
 # ================================================================
