@@ -17,6 +17,18 @@ FAHIM AI includes a revenue-focused Client Finder for Fahim Graphic Design.
 
 The app's Auto provider routing excludes Claude because Claude API use may incur charges. OpenRouter discovery only selects models whose published prompt and completion prices are both zero. This is a pricing filter, not a guarantee against every possible provider-side charge; keep provider spending limits enabled.
 
+## 🤖 FAHIM AI Agent Team
+
+The existing Streamlit app now includes an approval-first five-agent workflow:
+
+- Business Analyst
+- Creative Director
+- Design Strategist
+- Sales Manager
+- Chief Agent quality review
+
+It can use a Client Finder result or a manually entered business prospect, then produces a structured analysis, design brief and outreach draft. It makes five separate model requests per run, so provider costs and quotas must be checked before use. It does not send messages or publish designs. See [AGENT_TEAM_README.md](AGENT_TEAM_README.md).
+
 ## 🚀 Features
 
 - Create personalized AI assistants.
