@@ -2098,6 +2098,20 @@ with st.expander("🎯 Client Finder — find potential design clients", expande
 # FAHIM AI AGENT TEAM — APPROVAL-FIRST BUSINESS WORKFLOW
 # ================================================================
 
+def _load_selected_agent_prospect():
+    options = st.session_state.get("fahim_prospect_results", [])
+    selected = st.session_state.get("agent_team_selected_prospect", "Manual entry")
+    labels = [
+        f"{i + 1}. {item.get('title', 'Business')} — {item.get('url', '')}"
+        for i, item in enumerate(options)
+    ]
+    if selected in labels:
+        item = options[labels.index(selected)]
+        st.session_state["agent_team_business_name"] = item.get("title", "")
+        st.session_state["agent_team_website"] = item.get("url", "")
+        st.session_state["agent_team_evidence"] = item.get("body", "")
+
+
 with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expanded=False):
     st.caption(
         "Five specialist agents analyse one prospect, develop a design brief, "
@@ -2114,7 +2128,8 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
     selected_label = st.selectbox(
         "Start with a Client Finder result or enter a business manually",
         prospect_labels,
-        key="agent_team_selected_prospect"
+        key="agent_team_selected_prospect",
+        on_change=_load_selected_agent_prospect
     )
     selected_index = prospect_labels.index(selected_label)
     selected_prospect = (
