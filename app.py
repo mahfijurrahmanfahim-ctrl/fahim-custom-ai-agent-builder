@@ -75,7 +75,7 @@ st.set_page_config(
 # ================================================================
 
 APP_NAME = "FAHIM AI"
-APP_VERSION = "6.3"
+APP_VERSION = "6.4"
 
 NARA_BASE_URL = "https://router.bynara.id/v1"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
