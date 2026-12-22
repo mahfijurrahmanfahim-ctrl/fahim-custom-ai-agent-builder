@@ -2300,8 +2300,8 @@ def _load_selected_agent_prospect():
 
 with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expanded=False):
     st.caption(
-        "Five specialist agents analyse one prospect, develop a design brief, "
-        "draft an outreach message, and run a final quality review. Nothing is sent."
+        "Seven specialist agents research supplied evidence, assess service fit, qualify the lead, "
+        "draft outreach and follow-up, and analyse performance. Nothing is sent."
     )
 
     saved_prospects = st.session_state.get("fahim_prospect_results", [])
