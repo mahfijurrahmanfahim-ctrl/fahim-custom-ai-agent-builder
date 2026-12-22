@@ -86,6 +86,16 @@ APP_PASSWORD = "replace-with-a-long-random-password"
 
 Do not commit the password to GitHub, place it in source code, or share it in screenshots or logs. If `APP_PASSWORD` is missing, the app remains locked. A successful login is remembered only for the current Streamlit session; a new session requires login again.
 
+## 💾 Persistent Chat and Lead Storage
+
+- Chat sessions are identified by a UUID in the `?chat=` URL parameter, so refreshing or bookmarking a chat restores the same conversation.
+- On a first visit without a chat URL parameter, the app attempts to restore the most recently active conversation from the existing `chat_history` table.
+- The existing `chat_history(session_id, role, content, created_at)` table is not modified.
+- Lead records are stored in the new `public.fahim_leads` table. JSON export/import remains available as a backup.
+- To enable persistent leads, review and run `supabase/migrations/20261222_create_fahim_leads.sql` in the Supabase SQL Editor.
+- Configure `SUPABASE_URL` and a server-side `SUPABASE_SECRET_KEY` in Streamlit Secrets. The lead table has RLS enabled and no public policies; do not expose a service-role key in client-side code.
+- If the migration has not been applied or the server-side key is unavailable, the app reports that persistent lead storage is unavailable and retains session-level functionality.
+
 ## ⚙️ Installation
 
 Install the dependencies:
