@@ -28,6 +28,8 @@ from datetime import datetime, timezone
 
 from agent_team import AgentTeamError, AGENT_STAGES, run_agent_team
 from pipeline import render as render_pipeline
+from safe_web import safe_get
+from bs4 import BeautifulSoup
 
 # ================================================================
 # OPTIONAL LIBRARIES
@@ -1292,7 +1294,7 @@ def format_web_results(results):
 # ================================================================
 
 def search_business_prospects(country, city, business_type):
-    """Find public search-result leads; never invent contact details."""
+    """Return candidates only after fetching a public page and matching its category."""
     if not DDGS_AVAILABLE:
         raise RuntimeError("The ddgs package is unavailable in this deployment.")
 
@@ -1302,28 +1304,91 @@ def search_business_prospects(country, city, business_type):
         f"{business_type} {place} menu website social media",
         f"local {business_type} {place} contact"
     ]
-
+    skipped_domains = {
+        "facebook.com", "instagram.com", "linkedin.com", "tripadvisor.com",
+        "yelp.com", "thefork.com", "ubereats.com", "deliveroo.com",
+        "just-eat.co.uk", "google.com", "bing.com", "wikipedia.org"
+    }
+    category_terms = (
+        "restaurant", "cafe", "café", "coffee", "bakery", "salon",
+        "gym", "fitness", "boutique", "bistro", "menu", "hair", "beauty"
+    )
     collected = []
     seen = set()
+
     for query in queries:
         try:
             results = search_web(query)
         except Exception:
             continue
+
         for item in results:
-            url = (item.get("url") or "").strip()
-            title = (item.get("title") or "").strip()
-            if not url or not title or url in seen:
+            candidate_url = (item.get("url") or "").strip()
+            if not candidate_url:
                 continue
-            seen.add(url)
-            collected.append({
-                "title": title,
-                "url": url,
-                "body": (item.get("body") or "").strip(),
-                "search_query": query
-            })
+
+            try:
+                from urllib.parse import urlparse
+                host = (urlparse(candidate_url).hostname or "").lower().removeprefix("www.")
+                if (
+                    not host
+                    or host in skipped_domains
+                    or any(host.endswith("." + domain) for domain in skipped_domains)
+                    or host in seen
+                ):
+                    continue
+                response = safe_get(
+                    candidate_url,
+                    headers={"User-Agent": "Mozilla/5.0 FahimAIResearch/1.0"},
+                    timeout=10,
+                    max_redirects=5
+                )
+                if response.status_code >= 400:
+                    continue
+                if "text/html" not in response.headers.get("content-type", "").lower():
+                    continue
+
+                soup = BeautifulSoup(response.text[:1000000], "html.parser")
+                for tag in soup(["script", "style", "noscript", "svg"]):
+                    tag.decompose()
+                page_title = soup.title.get_text(" ", strip=True)[:180] if soup.title else ""
+                description_tag = soup.find("meta", attrs={"name": "description"})
+                description = (
+                    description_tag.get("content", "") if description_tag else ""
+                )[:350]
+                page_text = soup.get_text(" ", strip=True)[:5000]
+                searchable = (page_title + " " + description + " " + page_text).lower()
+                matches = sorted({term for term in category_terms if term in searchable})
+                if not matches:
+                    continue
+
+                final_url = response.url
+                final_host = (urlparse(final_url).hostname or "").lower().removeprefix("www.")
+                if final_host in skipped_domains:
+                    continue
+                seen.add(final_host)
+                evidence_parts = [
+                    "Fetched website title: " + page_title if page_title else "",
+                    "Fetched meta description: " + description if description else "",
+                    "Fetched page text excerpt: " + page_text[:700] if page_text else "",
+                    "Category terms found: " + ", ".join(matches)
+                ]
+                evidence = "\n".join(part for part in evidence_parts if part)
+                collected.append({
+                    "title": page_title or (item.get("title") or final_host),
+                    "url": final_url,
+                    "body": evidence,
+                    "search_query": query,
+                    "search_source_url": candidate_url,
+                    "verification": "Public website fetched; category terms found in page content. Visual quality and buying intent are not verified."
+                })
+            except Exception:
+                # A failed or unsafe URL is not promoted as a verified website lead.
+                continue
+
             if len(collected) >= 12:
                 return collected
+
     return collected
 
 
@@ -2191,7 +2256,10 @@ with st.expander("🎯 Client Finder — find potential design clients", expande
             st.markdown(f"**{index}. [{prospect['title']}]({prospect['url']})**")
             if prospect["body"]:
                 st.write(prospect["body"])
-            st.caption("Lead status: unverified — check the business website/profile before contacting.")
+            st.caption(
+                prospect.get("verification")
+                or "Website and business category require manual verification. Buying intent is not established."
+            )
             with st.expander("Prepare a tailored pitch"):
                 st.write(
                     "Use this public business page as the source. Identify one "
