@@ -102,38 +102,21 @@ def _load_persisted_leads(supabase):
     return [_from_db(row) for row in (response.data or [])]
 
 
-def _save_lead(supabase, lead, upsert=False):
+def _save_lead(supabase, lead, upsert=True):
+    """Insert or update a lead atomically using its stable UUID when present."""
     payload = _to_db(lead)
     if lead.get("id"):
         payload["id"] = lead["id"]
 
-    if upsert:
-        response = (
-            supabase.table("fahim_leads")
-            .upsert(payload, on_conflict="id")
-            .select("id")
-            .execute()
-        )
-    elif lead.get("id"):
-        response = (
-            supabase.table("fahim_leads")
-            .update(payload)
-            .eq("id", lead["id"])
-            .select("id")
-            .execute()
-        )
-    else:
-        response = (
-            supabase.table("fahim_leads")
-            .insert(payload)
-            .select("id")
-            .execute()
-        )
-
+    response = (
+        supabase.table("fahim_leads")
+        .upsert(payload, on_conflict="id")
+        .select("id")
+        .execute()
+    )
     saved = response.data or []
     if saved and saved[0].get("id"):
         lead["id"] = saved[0]["id"]
-
 
 def render(supabase=None):
     if "pipeline" not in st.session_state:
