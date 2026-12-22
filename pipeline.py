@@ -102,7 +102,7 @@ def _load_persisted_leads(supabase):
     return [_from_db(row) for row in (response.data or [])]
 
 
-def _save_lead(supabase, lead, upsert=True):
+def _save_lead(supabase, lead):
     """Insert or update a lead atomically using its stable UUID when present."""
     payload = _to_db(lead)
     if lead.get("id"):
@@ -158,7 +158,7 @@ def render(supabase=None):
                 leads = st.session_state["pipeline"]
                 if supabase:
                     for lead in leads:
-                        _save_lead(supabase, lead, upsert=True)
+                        _save_lead(supabase, lead)
                     st.success("Backup imported into the persistent lead table.")
             except Exception:
                 st.error("That is not a valid pipeline backup or the database write failed.")
