@@ -70,6 +70,22 @@ fahim-custom-ai-agent-builder/
 └── README.md
 ```
 
+## 🔐 Private Workspace Access
+
+The app requires a workspace password configured in Streamlit Secrets.
+
+For Streamlit Community Cloud:
+1. Open the app's **Settings → Secrets**.
+2. Add the following TOML entry, replacing the placeholder with a strong, unique password:
+
+```toml
+APP_PASSWORD = "replace-with-a-long-random-password"
+```
+
+3. Save the Secrets configuration and reload the app.
+
+Do not commit the password to GitHub, place it in source code, or share it in screenshots or logs. If `APP_PASSWORD` is missing, the app remains locked. A successful login is remembered only for the current Streamlit session; a new session requires login again.
+
 ## ⚙️ Installation
 
 Install the dependencies:
@@ -128,7 +144,7 @@ Users can provide their own information and configure an assistant for personal,
 - Conversation history is session-based.
 - Free hosting has resource limitations.
 - The AI model may produce inaccurate answers.
-- No user authentication or private account system yet.
+- Workspace password gate is provided through Streamlit Secrets; this is shared-password access control, not individual user accounts or role-based authentication.
 
 ---
 
