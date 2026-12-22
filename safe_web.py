@@ -60,14 +60,16 @@ def safe_get(url, *, max_redirects=5, **kwargs):
 
         connection = getattr(response.raw, "_connection", None)
         sock = getattr(connection, "sock", None)
-        if sock is not None:
-            peer_ip = ipaddress.ip_address(sock.getpeername()[0].split("%")[0])
-            if not peer_ip.is_global:
-                response.close()
-                raise ValueError("Connected peer is not a public IP address.")
+        if sock is None:
+            response.close()
+            raise ValueError("Could not verify the connected peer IP address.")
+        peer_ip = ipaddress.ip_address(sock.getpeername()[0].split("%")[0])
+        if not peer_ip.is_global:
+            response.close()
+            raise ValueError("Connected peer is not a public IP address.")
 
         if response.status_code not in REDIRECT_CODES:
-            response._content = response.content
+            _ = response.content
             return response
 
         location = response.headers.get("Location")
