@@ -16,7 +16,7 @@ An approval-first, sequential multi-agent workflow inside the existing Streamlit
 2. Run Client Finder, or select a previously found prospect in the Agent Team panel.
 3. Check the business name, website/source URL, and evidence. You can also enter a prospect manually.
 4. Confirm the selected AI provider and its pricing/credit balance.
-5. Tick the cost acknowledgement and run the five-agent workflow.
+5. Tick the cost acknowledgement and run the five-agent workflow. Transient provider failures receive one bounded retry; Auto mode then falls through the configured free-first provider list.
 6. Review every agent output, especially the Chief Agent audit.
 7. Download the JSON report. Manually verify all facts and decide whether to use the outreach draft.
 
@@ -25,7 +25,7 @@ An approval-first, sequential multi-agent workflow inside the existing Streamlit
 - Each run makes **five separate model requests**. Provider pricing, quotas, and availability depend on the selected model and configured API account. Free-first routing is not a guarantee of zero cost.
 - The agents process only the information supplied in the app. They do not independently verify websites or prove that a business wants to buy.
 - The workflow does not send emails, WhatsApp messages, social DMs, publish designs, create accounts, or spend money.
-- The report is held in Streamlit session state and can be downloaded as JSON. This first version does not save Agent runs to a dedicated persistent database.
+- Each completed stage is committed to Streamlit session state immediately. If a later stage fails, completed outputs remain visible with the failed stage and completion count; download the partial JSON report to retain it beyond the session. Agent-run history is not yet stored in a dedicated persistent database.
 - The five roles are sequential model calls with separate instructions and shared task context; they are not independent background processes running continuously.
 
 ## Safety and quality rules
