@@ -4,6 +4,7 @@ The rule-based website audit is a heuristic, not proof of commercial intent.
 """
 import json
 import re
+import uuid
 from datetime import date, timedelta
 
 import requests
@@ -103,20 +104,14 @@ def _load_persisted_leads(supabase):
 
 
 def _save_lead(supabase, lead):
-    """Insert or update a lead atomically using its stable UUID when present."""
+    """Insert or update a lead atomically using a stable client-generated UUID."""
+    if not lead.get("id"):
+        lead["id"] = str(uuid.uuid4())
     payload = _to_db(lead)
-    if lead.get("id"):
-        payload["id"] = lead["id"]
-
-    response = (
-        supabase.table("fahim_leads")
-        .upsert(payload, on_conflict="id")
-        .select("id")
-        .execute()
-    )
-    saved = response.data or []
-    if saved and saved[0].get("id"):
-        lead["id"] = saved[0]["id"]
+    payload["id"] = lead["id"]
+    supabase.table("fahim_leads").upsert(
+        payload, on_conflict="id"
+    ).execute()
 
 def render(supabase=None):
     if "pipeline" not in st.session_state:
