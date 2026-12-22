@@ -226,8 +226,15 @@ DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5"
 
 def initialize_state():
 
+    query_session_id = st.query_params.get("chat")
+    try:
+        query_session_id = str(uuid.UUID(str(query_session_id))) if query_session_id else None
+    except (ValueError, TypeError, AttributeError):
+        query_session_id = None
+
     defaults = {
-        "session_id": str(uuid.uuid4()),
+        "session_id": query_session_id or str(uuid.uuid4()),
+        "session_id_from_url": bool(query_session_id),
         "messages": [],
         "provider": "Auto",
         "last_provider": None,
@@ -348,15 +355,30 @@ def initialize_chat_history():
     if st.session_state.history_loaded:
         return
 
+    # A chat ID in the URL survives a browser refresh and can be bookmarked.
+    # On a first visit without a URL ID, restore the latest existing chat.
+    if supabase and not st.session_state.get("session_id_from_url", False):
+        try:
+            latest = (
+                supabase.table("chat_history")
+                .select("session_id")
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            if latest.data:
+                latest_id = latest.data[0].get("session_id")
+                if latest_id:
+                    st.session_state.session_id = str(latest_id)
+        except Exception as error:
+            st.warning("Could not locate the latest saved chat: " + str(error))
+
+    st.query_params["chat"] = st.session_state.session_id
     rows = load_chat_history()
 
     if rows:
-
         st.session_state.messages = [
-            {
-                "role": row["role"],
-                "content": row["content"]
-            }
+            {"role": row["role"], "content": row["content"]}
             for row in rows
             if row.get("role") in ("user", "assistant")
         ]
@@ -2018,6 +2040,8 @@ with st.sidebar:
     ):
 
         st.session_state.session_id = str(uuid.uuid4())
+        st.query_params["chat"] = st.session_state.session_id
+        st.session_state.session_id_from_url = True
         st.session_state.messages = []
         st.session_state.history_loaded = True
 
@@ -2305,7 +2329,7 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
         )
 
 
-render_pipeline()
+render_pipeline(supabase=supabase)
 
 
 # ================================================================
