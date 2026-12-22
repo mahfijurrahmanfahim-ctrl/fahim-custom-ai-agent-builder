@@ -135,3 +135,6 @@ Users can provide their own information and configure an assistant for personal,
 **FAHIM CUSTOM AI AGENT BUILDER PRO**
 
 Creative Design. Professional Results.
+
+## v6.5-beta
+Lead Pipeline: rule-based website checks, lead statuses, follow-up drafts, JSON backup. No database changes. Nothing is sent.

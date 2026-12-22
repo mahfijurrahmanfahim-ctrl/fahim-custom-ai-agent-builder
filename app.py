@@ -26,6 +26,7 @@ import traceback
 from datetime import datetime, timezone
 
 from agent_team import run_agent_team
+from pipeline import render as render_pipeline
 
 # ================================================================
 # OPTIONAL LIBRARIES
@@ -75,7 +76,7 @@ st.set_page_config(
 # ================================================================
 
 APP_NAME = "FAHIM AI"
-APP_VERSION = "6.4"
+APP_VERSION = "6.5-beta"
 
 NARA_BASE_URL = "https://router.bynara.id/v1"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
@@ -2242,6 +2243,9 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
             "Results remain in this app session and can be downloaded. "
             "They are not yet saved to a dedicated persistent Agent database."
         )
+
+
+render_pipeline()
 
 
 # ================================================================
