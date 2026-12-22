@@ -52,9 +52,11 @@ def safe_get(url, *, max_redirects=5, **kwargs):
     kwargs.setdefault("timeout", 12)
     current = str(url).strip()
 
+    session = requests.Session()
+    session.trust_env = False
     for _ in range(max_redirects + 1):
-        parsed = validate_public_url(current)
-        response = requests.get(
+        validate_public_url(current)
+        response = session.get(
             current, allow_redirects=False, stream=True, **kwargs
         )
 
