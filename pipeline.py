@@ -9,6 +9,8 @@ from datetime import date, timedelta
 import requests
 import streamlit as st
 
+from safe_web import safe_get
+
 STATUSES = [
     "Unverified", "New", "Verified", "Drafted", "Contacted (by me)",
     "Replied", "Won", "Lost"
@@ -16,26 +18,29 @@ STATUSES = [
 
 
 def check_html(html):
-    """Return a heuristic gap score and findings; verify each finding manually."""
+    """Return a heuristic HTML-signal score, findings, and transparent components."""
     h = html.lower()
     checks = [
-        ('name="viewport"' not in h, 30, "No mobile viewport tag found"),
-        (not re.search(r"menu|ementa|card[aá]pio|services|serviços", h), 20, "No menu/services wording found"),
-        (not re.search(r"instagram\.com|facebook\.com", h), 20, "No social media link found"),
-        ('name="description"' not in h, 15, "No page description found"),
-        (not re.search(r"mailto:|tel:|contact|contacto", h), 15, "No contact route found"),
+        ("mobile_viewport_missing", 'name="viewport"' not in h, 30, "No mobile viewport tag found"),
+        ("menu_services_text_missing", not re.search(r"menu|ementa|card[aá]pio|services|serviços", h), 20, "No menu/services wording found"),
+        ("social_link_missing", not re.search(r"instagram\.com|facebook\.com", h), 20, "No social media link found"),
+        ("meta_description_missing", 'name="description"' not in h, 15, "No page description found"),
+        ("contact_route_missing", not re.search(r"mailto:|tel:|contact|contacto", h), 15, "No contact route found"),
     ]
-    return sum(points for missing, points, _ in checks if missing), [
-        label for missing, _, label in checks if missing
-    ]
+    components = {
+        key: {"gap_detected": bool(missing), "points": points if missing else 0, "observation": label}
+        for key, missing, points, label in checks
+    }
+    score = sum(item["points"] for item in components.values())
+    findings = [item["observation"] for item in components.values() if item["gap_detected"]]
+    return score, findings, components
 
 
 def audit(url):
-    if not url.startswith(("http://", "https://")):
-        raise ValueError("Enter a full http(s) URL")
-    response = requests.get(
+    response = safe_get(
         url, timeout=12,
-        headers={"User-Agent": "Mozilla/5.0 FahimResearch"}
+        headers={"User-Agent": "Mozilla/5.0 FahimResearch"},
+        max_redirects=5
     )
     response.raise_for_status()
     return check_html(response.text[:1500000])
@@ -56,6 +61,7 @@ def _from_db(row):
         "url": row.get("website") or row.get("source_url") or "",
         "score": row.get("score"),
         "findings": details.get("findings", []),
+        "score_components": details.get("score_components", {}),
         "status": row.get("status") or "New",
         "follow_up": details.get("follow_up", ""),
         "location": row.get("location") or "",
@@ -76,6 +82,7 @@ def _to_db(lead):
         "score": lead.get("score"),
         "details": {
             "findings": lead.get("findings", []),
+            "score_components": lead.get("score_components", {}),
             "follow_up": lead.get("follow_up", ""),
         },
     }
@@ -180,16 +187,17 @@ def render(supabase=None):
                 st.warning("Already in pipeline.")
             else:
                 try:
-                    score, found = audit(url)
+                    score, found, components = audit(url)
                 except Exception as error:
-                    score, found = None, [
+                    score, found, components = None, [
                         f"Check failed: {type(error).__name__}"
-                    ]
+                    ], {}
                 lead = {
                     "name": name,
                     "url": url,
                     "score": score,
                     "findings": found,
+                    "score_components": components,
                     "status": "New",
                     "follow_up": "",
                 }
@@ -206,12 +214,16 @@ def render(supabase=None):
 
         for index, lead in enumerate(leads):
             st.markdown(
-                f"**{lead['name']}** · heuristic gap score: "
+                f"**{lead['name']}** · HTML signal score (not purchase intent): "
                 f"{lead.get('score', '?')}/100\n{lead['url']}"
             )
             st.caption(
                 "; ".join(lead.get("findings", []))
-                or "No basic gaps detected"
+                or "No basic HTML gaps detected"
+            )
+            st.caption(
+                "Score is a rule-based indicator from fetched HTML only. "
+                "It does not measure visual design quality, buying intent, or likelihood to purchase."
             )
             new_status = st.selectbox(
                 "Status", STATUSES,
