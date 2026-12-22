@@ -1,0 +1,79 @@
+"""Restricted HTTP fetching for public-web research.
+
+Rejects local/private/reserved destinations and revalidates every redirect.
+This is defense-in-depth for user-supplied URLs, not a substitute for network egress controls.
+"""
+import ipaddress
+import socket
+from urllib.parse import urljoin, urlsplit
+
+import requests
+
+REDIRECT_CODES = {301, 302, 303, 307, 308}
+
+
+def validate_public_url(url):
+    parsed = urlsplit(str(url).strip())
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("Only public http(s) URLs are allowed.")
+    if not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("URL must contain a public hostname and no credentials.")
+    try:
+        port = parsed.port
+    except ValueError as error:
+        raise ValueError("URL contains an invalid port.") from error
+    if port is not None and port not in (80, 443):
+        raise ValueError("Only standard HTTP/HTTPS ports are allowed.")
+
+    host = parsed.hostname.rstrip(".").lower()
+    if host in {"localhost", "localhost.localdomain"} or host.endswith(".localhost"):
+        raise ValueError("Localhost destinations are not allowed.")
+
+    try:
+        addresses = {ipaddress.ip_address(host)}
+    except ValueError:
+        try:
+            records = socket.getaddrinfo(host, port or (443 if parsed.scheme == "https" else 80))
+        except OSError as error:
+            raise ValueError("Hostname could not be resolved safely.") from error
+        addresses = {
+            ipaddress.ip_address(record[4][0].split("%")[0])
+            for record in records
+        }
+
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ValueError("Private, local, or reserved network destinations are blocked.")
+    return parsed
+
+
+def safe_get(url, *, max_redirects=5, **kwargs):
+    """GET a public URL, validating every redirect and the connected peer IP."""
+    kwargs.pop("allow_redirects", None)
+    kwargs.setdefault("timeout", 12)
+    current = str(url).strip()
+
+    for _ in range(max_redirects + 1):
+        parsed = validate_public_url(current)
+        response = requests.get(
+            current, allow_redirects=False, stream=True, **kwargs
+        )
+
+        connection = getattr(response.raw, "_connection", None)
+        sock = getattr(connection, "sock", None)
+        if sock is not None:
+            peer_ip = ipaddress.ip_address(sock.getpeername()[0].split("%")[0])
+            if not peer_ip.is_global:
+                response.close()
+                raise ValueError("Connected peer is not a public IP address.")
+
+        if response.status_code not in REDIRECT_CODES:
+            response._content = response.content
+            return response
+
+        location = response.headers.get("Location")
+        response.close()
+        if not location:
+            raise ValueError("Redirect response did not include a destination.")
+        current = urljoin(current, location)
+
+    raise ValueError("Too many redirects while fetching public URL.")
