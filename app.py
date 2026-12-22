@@ -2322,18 +2322,72 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
                 "services": agent_services.strip(),
                 "goal": agent_goal.strip(),
             }
+            st.session_state["fahim_agent_team_results"] = []
+            st.session_state["fahim_agent_team_prospect"] = prospect_payload
+            st.session_state["fahim_agent_team_status"] = {
+                "state": "running", "completed": 0, "total": len(AGENT_STAGES),
+                "failed_agent": None, "error": None
+            }
+
+            def save_completed_agent_step(step):
+                current = st.session_state.get("fahim_agent_team_results", [])
+                current.append(step)
+                st.session_state["fahim_agent_team_results"] = current
+                st.session_state["fahim_agent_team_status"] = {
+                    "state": "running", "completed": len(current),
+                    "total": len(AGENT_STAGES),
+                    "failed_agent": None, "error": None
+                }
+
             try:
-                with st.spinner("Five agents are working in sequence. This may take a few minutes..."):
-                    st.session_state["fahim_agent_team_results"] = run_agent_team(
-                        prospect_payload, run_text_providers
+                with st.spinner("Agents are working in sequence. Completed steps are retained as they finish..."):
+                    run_agent_team(
+                        prospect_payload,
+                        run_text_providers,
+                        on_step=save_completed_agent_step
                     )
-                    st.session_state["fahim_agent_team_prospect"] = prospect_payload
-                st.success("Agent Team completed. Review the Chief Agent's final audit before taking action.")
+                st.session_state["fahim_agent_team_status"] = {
+                    "state": "completed", "completed": len(AGENT_STAGES),
+                    "total": len(AGENT_STAGES),
+                    "failed_agent": None, "error": None
+                }
+                st.success("Agent Team completed. Review the final quality audit before taking action.")
+            except AgentTeamError as error:
+                st.session_state["fahim_agent_team_status"] = {
+                    "state": "failed",
+                    "completed": len(error.completed),
+                    "total": len(AGENT_STAGES),
+                    "failed_agent": error.failed_agent,
+                    "error": str(error)
+                }
+                st.error(
+                    f"Agent Team stopped at {error.failed_agent}. "
+                    f"{len(error.completed)} completed step(s) are retained below."
+                )
             except Exception as error:
-                st.error("Agent Team stopped: " + str(error))
-                st.caption("A failed run may still have used API credits for requests completed before the error.")
+                st.session_state["fahim_agent_team_status"] = {
+                    "state": "failed",
+                    "completed": len(st.session_state.get("fahim_agent_team_results", [])),
+                    "total": len(AGENT_STAGES),
+                    "failed_agent": "Input / orchestration",
+                    "error": str(error)
+                }
+                st.error("Agent Team could not complete: " + str(error))
 
     team_results = st.session_state.get("fahim_agent_team_results", [])
+    team_status = st.session_state.get("fahim_agent_team_status", {})
+    if team_status:
+        completed = team_status.get("completed", 0)
+        total = team_status.get("total", len(AGENT_STAGES))
+        state = team_status.get("state", "unknown")
+        st.caption(
+            f"Agent progress: {completed}/{total} completed · Status: {state}"
+            + (
+                f" · Failed at: {team_status.get('failed_agent')}"
+                if team_status.get("failed_agent") else ""
+            )
+        )
+
     if team_results:
         st.divider()
         st.markdown("### Agent activity report")
@@ -2347,6 +2401,7 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
         report_payload = {
             "business": st.session_state.get("fahim_agent_team_prospect", {}),
             "agents": team_results,
+            "run_status": team_status,
             "notice": "Draft analysis only. Verify facts and manually approve any outreach. No message was sent."
         }
         st.download_button(
@@ -2357,8 +2412,8 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
             use_container_width=True
         )
         st.caption(
-            "Results remain in this app session and can be downloaded. "
-            "They are not yet saved to a dedicated persistent Agent database."
+            "Completed outputs remain available in this Streamlit session, even if a later agent fails. "
+            "Download the JSON report to keep a copy beyond this session. Nothing is sent."
         )
 
 
