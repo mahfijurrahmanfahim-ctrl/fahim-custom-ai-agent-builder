@@ -26,7 +26,7 @@ import hmac
 
 from datetime import datetime, timezone
 
-from agent_team import run_agent_team
+from agent_team import AgentTeamError, AGENT_STAGES, run_agent_team
 from pipeline import render as render_pipeline
 
 # ================================================================
@@ -1419,6 +1419,39 @@ def prepare_messages(user_prompt, web_context=""):
 # PROVIDER ROUTING
 # ================================================================
 
+def call_provider_with_retries(provider_name, function, messages, max_attempts=2):
+    """Retry transient provider/network failures with bounded backoff."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            return function(messages)
+        except Exception as error:
+            message = str(error).lower()
+            status_5xx = any(
+                marker in message
+                for marker in ("http 500", "http 502", "http 503", "http 504")
+            )
+            retryable = (
+                isinstance(error, requests.exceptions.RequestException)
+                or status_5xx
+                or any(
+                    marker in message
+                    for marker in (
+                        "http 429", "rate limit", "too many requests",
+                        "resource exhausted", "timed out", "timeout",
+                        "temporarily unavailable", "connection reset"
+                    )
+                )
+            )
+            if not retryable or attempt >= max_attempts:
+                raise
+            delay = min(2 ** (attempt - 1), 3)
+            st.session_state.provider_errors.append(
+                f"{provider_name}: transient failure; retrying in {delay}s "
+                f"(attempt {attempt}/{max_attempts})."
+            )
+            time.sleep(delay)
+
+
 def run_text_providers(messages):
 
     # Auto mode deliberately excludes providers that may incur charges.
@@ -1443,7 +1476,7 @@ def run_text_providers(messages):
             for item in messages
             if item.get("role") in ("system", "user", "assistant")
         )
-        answer, model = generate_gemini(prompt)
+        answer, model = call_provider_with_retries("Gemini", generate_gemini, prompt, max_attempts=2)
         st.session_state.last_provider = "Gemini"
         st.session_state.last_model = model
         return answer
@@ -1482,7 +1515,7 @@ def run_text_providers(messages):
                     raise RuntimeError("OPENROUTER_API_KEY is missing.")
                 continue
 
-            answer, model = function(messages)
+            answer, model = call_provider_with_retries(provider_name, function, messages, max_attempts=2)
 
             st.session_state.last_provider = provider_name
             st.session_state.last_model = model
