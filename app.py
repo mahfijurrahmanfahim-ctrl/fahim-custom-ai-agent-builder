@@ -2363,17 +2363,17 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
     )
 
     st.warning(
-        "A run makes five separate AI model requests. Provider pricing and limits depend "
+        "A run makes seven separate AI model requests. Provider pricing and limits depend "
         "on the model and API account configured in Streamlit Secrets. Check your provider "
         "balance/pricing first. This workflow does not send messages or publish designs."
     )
     agent_cost_ack = st.checkbox(
-        "I understand this run makes five model requests and may use paid API credits.",
+        "I understand this run makes seven model requests and may use paid API credits.",
         key="agent_team_cost_ack"
     )
 
     if st.button(
-        "Run the 5-Agent Team",
+        "Run the 7-Agent Team",
         type="primary",
         use_container_width=True,
         disabled=not agent_cost_ack
