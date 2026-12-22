@@ -225,6 +225,14 @@ def render(supabase=None):
                 "Score is a rule-based indicator from fetched HTML only. "
                 "It does not measure visual design quality, buying intent, or likelihood to purchase."
             )
+            score_components = lead.get("score_components", {})
+            if score_components:
+                with st.expander("View score breakdown"):
+                    for component in score_components.values():
+                        st.write(
+                            f"{component.get('observation', 'HTML check')}: "
+                            f"{component.get('points', 0)} points"
+                        )
             new_status = st.selectbox(
                 "Status", STATUSES,
                 STATUSES.index(lead["status"]),
