@@ -19,15 +19,19 @@ The app's Auto provider routing excludes Claude because Claude API use may incur
 
 ## 🤖 FAHIM AI Agent Team
 
-The existing Streamlit app now includes an approval-first five-agent workflow:
+The existing Streamlit app includes a seven-agent, approval-first workflow:
 
-- Business Analyst
-- Creative Director
-- Design Strategist
-- Sales Manager
-- Chief Agent quality review
+1. Research Agent — supplied facts, sources and evidence gaps.
+2. Business Strategy Agent — service fit and value proposition.
+3. Lead Discovery Agent — further public evidence to seek; no fabricated leads.
+4. Lead Qualification Agent — transparent evidence/readiness scoring.
+5. Outreach Agent — first-contact draft.
+6. Follow-up Agent — conditional follow-up plan and draft.
+7. Performance Analysis Agent — supplied outcome analysis or a tracking framework.
 
-It can use a Client Finder result or a manually entered business prospect, then produces a structured analysis, design brief and outreach draft. It makes five separate model requests per run, so provider costs and quotas must be checked before use. It does not send messages or publish designs. See [AGENT_TEAM_README.md](AGENT_TEAM_README.md).
+Each stage is retained in the current Streamlit session as soon as it completes. If a later stage fails, completed work remains visible and can be downloaded as a partial JSON report. Transient provider failures receive one bounded retry. Auto routing uses the configured free-first providers; paid providers are not added to Auto routing.
+
+The agents do not independently browse, send messages, publish designs, or prove purchase intent. See [AGENT_TEAM_README.md](AGENT_TEAM_README.md).
 
 ## 🚀 Features
 
