@@ -5,3 +5,4 @@ supabase
 ddgs
 google-genai
 pypdf
+beautifulsoup4
