@@ -192,7 +192,7 @@ def render(supabase=None):
 
         for index, lead in enumerate(leads):
             st.markdown(
-                f"**{lead['name']}** · HTML signal score (not purchase intent): "
+                f"**{lead['name']}** · HTML gap signal (higher = more missing checks): "
                 f"{lead.get('score', '?')}/100\n{lead['url']}"
             )
             st.caption(
@@ -200,7 +200,7 @@ def render(supabase=None):
                 or "No basic HTML gaps detected"
             )
             st.caption(
-                "Score is a rule-based indicator from fetched HTML only. "
+                "Score is a rule-based missing-check indicator from fetched HTML only. "
                 "It does not measure visual design quality, buying intent, or likelihood to purchase."
             )
             score_components = lead.get("score_components", {})
