@@ -49,6 +49,7 @@ def validate_public_url(url):
 def safe_get(url, *, max_redirects=5, **kwargs):
     """GET a public URL, validating every redirect and the connected peer IP."""
     kwargs.pop("allow_redirects", None)
+    max_bytes = int(kwargs.pop("max_bytes", 2_000_000))
     kwargs.setdefault("timeout", 12)
     current = str(url).strip()
 
@@ -71,7 +72,23 @@ def safe_get(url, *, max_redirects=5, **kwargs):
             raise ValueError("Connected peer is not a public IP address.")
 
         if response.status_code not in REDIRECT_CODES:
-            _ = response.content
+            content_length = response.headers.get("Content-Length")
+            if content_length and int(content_length) > max_bytes:
+                response.close()
+                raise ValueError("Public page exceeds the configured response-size limit.")
+            chunks = []
+            total = 0
+            for chunk in response.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    response.close()
+                    raise ValueError("Public page exceeds the configured response-size limit.")
+                chunks.append(chunk)
+            response._content = b"".join(chunks)
+            response._content_consumed = True
+            session.close()
             return response
 
         location = response.headers.get("Location")
@@ -80,4 +97,5 @@ def safe_get(url, *, max_redirects=5, **kwargs):
             raise ValueError("Redirect response did not include a destination.")
         current = urljoin(current, location)
 
+    session.close()
     raise ValueError("Too many redirects while fetching public URL.")
