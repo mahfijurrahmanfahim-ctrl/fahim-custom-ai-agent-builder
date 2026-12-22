@@ -22,6 +22,7 @@ import time
 import uuid
 import mimetypes
 import traceback
+import hmac
 
 from datetime import datetime, timezone
 
@@ -69,6 +70,65 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+
+# ================================================================
+# ACCESS CONTROL — PASSWORD GATE
+# ================================================================
+
+def require_app_password():
+    """
+    Protect the app before provider credentials or database clients
+    are initialised. Configure APP_PASSWORD in Streamlit Secrets.
+    Authentication is scoped to the current Streamlit session.
+    """
+    try:
+        configured_password = st.secrets.get("APP_PASSWORD", "")
+    except Exception:
+        configured_password = ""
+
+    if not isinstance(configured_password, str):
+        configured_password = str(configured_password or "")
+
+    if not configured_password:
+        st.error(
+            "FAHIM AI is locked because APP_PASSWORD is not configured. "
+            "Add APP_PASSWORD to Streamlit Secrets, then reload the app."
+        )
+        st.stop()
+
+    if st.session_state.get("authenticated", False):
+        return
+
+    st.title("FAHIM AI")
+    st.subheader("Private workspace")
+    st.caption("Enter the workspace password to continue.")
+
+    with st.form("fahim_ai_login"):
+        entered_password = st.text_input(
+            "Password",
+            type="password",
+            autocomplete="current-password"
+        )
+        submitted = st.form_submit_button(
+            "Unlock FAHIM AI",
+            use_container_width=True
+        )
+
+    if submitted:
+        if hmac.compare_digest(
+            entered_password.encode("utf-8"),
+            configured_password.encode("utf-8")
+        ):
+            st.session_state["authenticated"] = True
+            st.rerun()
+        else:
+            st.error("Incorrect password.")
+
+    st.stop()
+
+
+require_app_password()
 
 
 # ================================================================
