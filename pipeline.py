@@ -21,7 +21,7 @@ def check_html(html):
     checks = [
         ('name="viewport"' not in h, 30, "No mobile viewport tag found"),
         (not re.search(r"menu|ementa|card[aá]pio|services|serviços", h), 20, "No menu/services wording found"),
-        (not re.search(r"instagram\\.com|facebook\\.com", h), 20, "No social media link found"),
+        (not re.search(r"instagram\.com|facebook\.com", h), 20, "No social media link found"),
         ('name="description"' not in h, 15, "No page description found"),
         (not re.search(r"mailto:|tel:|contact|contacto", h), 15, "No contact route found"),
     ]
