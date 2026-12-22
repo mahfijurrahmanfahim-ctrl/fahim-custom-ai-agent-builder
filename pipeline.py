@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 
 STATUSES = [
-    "New", "Verified", "Drafted", "Contacted (by me)",
+    "Unverified", "New", "Verified", "Drafted", "Contacted (by me)",
     "Replied", "Won", "Lost"
 ]
 
@@ -95,21 +95,37 @@ def _load_persisted_leads(supabase):
     return [_from_db(row) for row in (response.data or [])]
 
 
-def _save_lead(supabase, lead):
+def _save_lead(supabase, lead, upsert=False):
     payload = _to_db(lead)
     if lead.get("id"):
-        supabase.table("fahim_leads").update(payload).eq(
-            "id", lead["id"]
-        ).execute()
+        payload["id"] = lead["id"]
+
+    if upsert:
+        response = (
+            supabase.table("fahim_leads")
+            .upsert(payload, on_conflict="id")
+            .select("id")
+            .execute()
+        )
+    elif lead.get("id"):
+        response = (
+            supabase.table("fahim_leads")
+            .update(payload)
+            .eq("id", lead["id"])
+            .select("id")
+            .execute()
+        )
     else:
         response = (
             supabase.table("fahim_leads")
             .insert(payload)
+            .select("id")
             .execute()
         )
-        inserted = response.data or []
-        if inserted and inserted[0].get("id"):
-            lead["id"] = inserted[0]["id"]
+
+    saved = response.data or []
+    if saved and saved[0].get("id"):
+        lead["id"] = saved[0]["id"]
 
 
 def render(supabase=None):
@@ -152,7 +168,7 @@ def render(supabase=None):
                 leads = st.session_state["pipeline"]
                 if supabase:
                     for lead in leads:
-                        _save_lead(supabase, lead)
+                        _save_lead(supabase, lead, upsert=True)
                     st.success("Backup imported into the persistent lead table.")
             except Exception:
                 st.error("That is not a valid pipeline backup or the database write failed.")
@@ -191,7 +207,7 @@ def render(supabase=None):
         for index, lead in enumerate(leads):
             st.markdown(
                 f"**{lead['name']}** · heuristic gap score: "
-                f"{lead.get('score', '?')}/100  \\n{lead['url']}"
+                f"{lead.get('score', '?')}/100\n{lead['url']}"
             )
             st.caption(
                 "; ".join(lead.get("findings", []))
