@@ -22,10 +22,14 @@ import time
 import uuid
 import mimetypes
 import traceback
+import hmac
 
 from datetime import datetime, timezone
 
-from agent_team import run_agent_team
+from agent_team import AgentTeamError, AGENT_STAGES, run_agent_team
+from pipeline import render as render_pipeline
+from safe_web import safe_get
+from bs4 import BeautifulSoup
 
 # ================================================================
 # OPTIONAL LIBRARIES
@@ -71,11 +75,70 @@ st.set_page_config(
 
 
 # ================================================================
+# ACCESS CONTROL — PASSWORD GATE
+# ================================================================
+
+def require_app_password():
+    """
+    Protect the app before provider credentials or database clients
+    are initialised. Configure APP_PASSWORD in Streamlit Secrets.
+    Authentication is scoped to the current Streamlit session.
+    """
+    try:
+        configured_password = st.secrets.get("APP_PASSWORD", "")
+    except Exception:
+        configured_password = ""
+
+    if not isinstance(configured_password, str):
+        configured_password = str(configured_password or "")
+
+    if not configured_password:
+        st.error(
+            "FAHIM AI is locked because APP_PASSWORD is not configured. "
+            "Add APP_PASSWORD to Streamlit Secrets, then reload the app."
+        )
+        st.stop()
+
+    if st.session_state.get("authenticated", False):
+        return
+
+    st.title("FAHIM AI")
+    st.subheader("Private workspace")
+    st.caption("Enter the workspace password to continue.")
+
+    with st.form("fahim_ai_login"):
+        entered_password = st.text_input(
+            "Password",
+            type="password",
+            autocomplete="current-password"
+        )
+        submitted = st.form_submit_button(
+            "Unlock FAHIM AI",
+            use_container_width=True
+        )
+
+    if submitted:
+        if hmac.compare_digest(
+            entered_password.encode("utf-8"),
+            configured_password.encode("utf-8")
+        ):
+            st.session_state["authenticated"] = True
+            st.rerun()
+        else:
+            st.error("Incorrect password.")
+
+    st.stop()
+
+
+require_app_password()
+
+
+# ================================================================
 # APPLICATION CONSTANTS
 # ================================================================
 
 APP_NAME = "FAHIM AI"
-APP_VERSION = "6.4"
+APP_VERSION = "6.5-beta"
 
 NARA_BASE_URL = "https://router.bynara.id/v1"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
@@ -165,8 +228,15 @@ DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5"
 
 def initialize_state():
 
+    query_session_id = st.query_params.get("chat")
+    try:
+        query_session_id = str(uuid.UUID(str(query_session_id))) if query_session_id else None
+    except (ValueError, TypeError, AttributeError):
+        query_session_id = None
+
     defaults = {
-        "session_id": str(uuid.uuid4()),
+        "session_id": query_session_id or str(uuid.uuid4()),
+        "session_id_from_url": bool(query_session_id),
         "messages": [],
         "provider": "Auto",
         "last_provider": None,
@@ -287,15 +357,30 @@ def initialize_chat_history():
     if st.session_state.history_loaded:
         return
 
+    # A chat ID in the URL survives a browser refresh and can be bookmarked.
+    # On a first visit without a URL ID, restore the latest existing chat.
+    if supabase and not st.session_state.get("session_id_from_url", False):
+        try:
+            latest = (
+                supabase.table("chat_history")
+                .select("session_id")
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            if latest.data:
+                latest_id = latest.data[0].get("session_id")
+                if latest_id:
+                    st.session_state.session_id = str(latest_id)
+        except Exception as error:
+            st.warning("Could not locate the latest saved chat: " + str(error))
+
+    st.query_params["chat"] = st.session_state.session_id
     rows = load_chat_history()
 
     if rows:
-
         st.session_state.messages = [
-            {
-                "role": row["role"],
-                "content": row["content"]
-            }
+            {"role": row["role"], "content": row["content"]}
             for row in rows
             if row.get("role") in ("user", "assistant")
         ]
@@ -1209,7 +1294,7 @@ def format_web_results(results):
 # ================================================================
 
 def search_business_prospects(country, city, business_type):
-    """Find public search-result leads; never invent contact details."""
+    """Return candidates only after fetching a public page and matching its category."""
     if not DDGS_AVAILABLE:
         raise RuntimeError("The ddgs package is unavailable in this deployment.")
 
@@ -1219,28 +1304,91 @@ def search_business_prospects(country, city, business_type):
         f"{business_type} {place} menu website social media",
         f"local {business_type} {place} contact"
     ]
-
+    skipped_domains = {
+        "facebook.com", "instagram.com", "linkedin.com", "tripadvisor.com",
+        "yelp.com", "thefork.com", "ubereats.com", "deliveroo.com",
+        "just-eat.co.uk", "google.com", "bing.com", "wikipedia.org"
+    }
+    category_terms = (
+        "restaurant", "cafe", "café", "coffee", "bakery", "salon",
+        "gym", "fitness", "boutique", "bistro", "menu", "hair", "beauty"
+    )
     collected = []
     seen = set()
+
     for query in queries:
         try:
             results = search_web(query)
         except Exception:
             continue
+
         for item in results:
-            url = (item.get("url") or "").strip()
-            title = (item.get("title") or "").strip()
-            if not url or not title or url in seen:
+            candidate_url = (item.get("url") or "").strip()
+            if not candidate_url:
                 continue
-            seen.add(url)
-            collected.append({
-                "title": title,
-                "url": url,
-                "body": (item.get("body") or "").strip(),
-                "search_query": query
-            })
+
+            try:
+                from urllib.parse import urlparse
+                host = (urlparse(candidate_url).hostname or "").lower().removeprefix("www.")
+                if (
+                    not host
+                    or host in skipped_domains
+                    or any(host.endswith("." + domain) for domain in skipped_domains)
+                    or host in seen
+                ):
+                    continue
+                response = safe_get(
+                    candidate_url,
+                    headers={"User-Agent": "Mozilla/5.0 FahimAIResearch/1.0"},
+                    timeout=10,
+                    max_redirects=5
+                )
+                if response.status_code >= 400:
+                    continue
+                if "text/html" not in response.headers.get("content-type", "").lower():
+                    continue
+
+                soup = BeautifulSoup(response.text[:1000000], "html.parser")
+                for tag in soup(["script", "style", "noscript", "svg"]):
+                    tag.decompose()
+                page_title = soup.title.get_text(" ", strip=True)[:180] if soup.title else ""
+                description_tag = soup.find("meta", attrs={"name": "description"})
+                description = (
+                    description_tag.get("content", "") if description_tag else ""
+                )[:350]
+                page_text = soup.get_text(" ", strip=True)[:5000]
+                searchable = (page_title + " " + description + " " + page_text).lower()
+                matches = sorted({term for term in category_terms if term in searchable})
+                if not matches:
+                    continue
+
+                final_url = response.url
+                final_host = (urlparse(final_url).hostname or "").lower().removeprefix("www.")
+                if final_host in skipped_domains:
+                    continue
+                seen.add(final_host)
+                evidence_parts = [
+                    "Fetched website title: " + page_title if page_title else "",
+                    "Fetched meta description: " + description if description else "",
+                    "Fetched page text excerpt: " + page_text[:700] if page_text else "",
+                    "Category terms found: " + ", ".join(matches)
+                ]
+                evidence = "\n".join(part for part in evidence_parts if part)
+                collected.append({
+                    "title": page_title or (item.get("title") or final_host),
+                    "url": final_url,
+                    "body": evidence,
+                    "search_query": query,
+                    "search_source_url": candidate_url,
+                    "verification": "Public website fetched; category terms found in page content. Visual quality and buying intent are not verified."
+                })
+            except Exception:
+                # A failed or unsafe URL is not promoted as a verified website lead.
+                continue
+
             if len(collected) >= 12:
                 return collected
+
     return collected
 
 
@@ -1336,6 +1484,39 @@ def prepare_messages(user_prompt, web_context=""):
 # PROVIDER ROUTING
 # ================================================================
 
+def call_provider_with_retries(provider_name, function, messages, max_attempts=2):
+    """Retry transient provider/network failures with bounded backoff."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            return function(messages)
+        except Exception as error:
+            message = str(error).lower()
+            status_5xx = any(
+                marker in message
+                for marker in ("http 500", "http 502", "http 503", "http 504")
+            )
+            retryable = (
+                isinstance(error, requests.exceptions.RequestException)
+                or status_5xx
+                or any(
+                    marker in message
+                    for marker in (
+                        "http 429", "rate limit", "too many requests",
+                        "resource exhausted", "resource_exhausted", "timed out", "timeout",
+                        "temporarily unavailable", "connection reset"
+                    )
+                )
+            )
+            if not retryable or attempt >= max_attempts:
+                raise
+            delay = min(2 ** (attempt - 1), 3)
+            st.session_state.provider_errors.append(
+                f"{provider_name}: transient failure; retrying in {delay}s "
+                f"(attempt {attempt}/{max_attempts})."
+            )
+            time.sleep(delay)
+
+
 def run_text_providers(messages):
 
     # Auto mode deliberately excludes providers that may incur charges.
@@ -1360,8 +1541,16 @@ def run_text_providers(messages):
             for item in messages
             if item.get("role") in ("system", "user", "assistant")
         )
-        answer, model = generate_gemini(prompt)
+        answer, model = call_provider_with_retries("Gemini", generate_gemini, prompt, max_attempts=2)
         st.session_state.last_provider = "Gemini"
+        st.session_state.last_model = model
+        return answer
+
+    if selected == "Claude":
+        answer, model = call_provider_with_retries(
+            "Claude", generate_claude, messages, max_attempts=2
+        )
+        st.session_state.last_provider = "Claude"
         st.session_state.last_model = model
         return answer
 
@@ -1399,7 +1588,7 @@ def run_text_providers(messages):
                     raise RuntimeError("OPENROUTER_API_KEY is missing.")
                 continue
 
-            answer, model = function(messages)
+            answer, model = call_provider_with_retries(provider_name, function, messages, max_attempts=2)
 
             st.session_state.last_provider = provider_name
             st.session_state.last_model = model
@@ -1957,6 +2146,8 @@ with st.sidebar:
     ):
 
         st.session_state.session_id = str(uuid.uuid4())
+        st.query_params["chat"] = st.session_state.session_id
+        st.session_state.session_id_from_url = True
         st.session_state.messages = []
         st.session_state.history_loaded = True
 
@@ -2073,7 +2264,10 @@ with st.expander("🎯 Client Finder — find potential design clients", expande
             st.markdown(f"**{index}. [{prospect['title']}]({prospect['url']})**")
             if prospect["body"]:
                 st.write(prospect["body"])
-            st.caption("Lead status: unverified — check the business website/profile before contacting.")
+            st.caption(
+                prospect.get("verification")
+                or "Website and business category require manual verification. Buying intent is not established."
+            )
             with st.expander("Prepare a tailored pitch"):
                 st.write(
                     "Use this public business page as the source. Identify one "
@@ -2114,8 +2308,8 @@ def _load_selected_agent_prospect():
 
 with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expanded=False):
     st.caption(
-        "Five specialist agents analyse one prospect, develop a design brief, "
-        "draft an outreach message, and run a final quality review. Nothing is sent."
+        "Seven specialist agents research supplied evidence, assess service fit, qualify the lead, "
+        "draft outreach and follow-up, and analyse performance. Nothing is sent."
     )
 
     saved_prospects = st.session_state.get("fahim_prospect_results", [])
@@ -2177,17 +2371,17 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
     )
 
     st.warning(
-        "A run makes five separate AI model requests. Provider pricing and limits depend "
+        "A run makes seven separate AI model requests. Provider pricing and limits depend "
         "on the model and API account configured in Streamlit Secrets. Check your provider "
         "balance/pricing first. This workflow does not send messages or publish designs."
     )
     agent_cost_ack = st.checkbox(
-        "I understand this run makes five model requests and may use paid API credits.",
+        "I understand this run makes seven model requests and may use paid API credits.",
         key="agent_team_cost_ack"
     )
 
     if st.button(
-        "Run the 5-Agent Team",
+        "Run the 7-Agent Team",
         type="primary",
         use_container_width=True,
         disabled=not agent_cost_ack
@@ -2204,18 +2398,72 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
                 "services": agent_services.strip(),
                 "goal": agent_goal.strip(),
             }
+            st.session_state["fahim_agent_team_results"] = []
+            st.session_state["fahim_agent_team_prospect"] = prospect_payload
+            st.session_state["fahim_agent_team_status"] = {
+                "state": "running", "completed": 0, "total": len(AGENT_STAGES),
+                "failed_agent": None, "error": None
+            }
+
+            def save_completed_agent_step(step):
+                current = st.session_state.get("fahim_agent_team_results", [])
+                current.append(step)
+                st.session_state["fahim_agent_team_results"] = current
+                st.session_state["fahim_agent_team_status"] = {
+                    "state": "running", "completed": len(current),
+                    "total": len(AGENT_STAGES),
+                    "failed_agent": None, "error": None
+                }
+
             try:
-                with st.spinner("Five agents are working in sequence. This may take a few minutes..."):
-                    st.session_state["fahim_agent_team_results"] = run_agent_team(
-                        prospect_payload, run_text_providers
+                with st.spinner("Agents are working in sequence. Completed steps are retained as they finish..."):
+                    run_agent_team(
+                        prospect_payload,
+                        run_text_providers,
+                        on_step=save_completed_agent_step
                     )
-                    st.session_state["fahim_agent_team_prospect"] = prospect_payload
-                st.success("Agent Team completed. Review the Chief Agent's final audit before taking action.")
+                st.session_state["fahim_agent_team_status"] = {
+                    "state": "completed", "completed": len(AGENT_STAGES),
+                    "total": len(AGENT_STAGES),
+                    "failed_agent": None, "error": None
+                }
+                st.success("Agent Team completed. Review the final quality audit before taking action.")
+            except AgentTeamError as error:
+                st.session_state["fahim_agent_team_status"] = {
+                    "state": "failed",
+                    "completed": len(error.completed),
+                    "total": len(AGENT_STAGES),
+                    "failed_agent": error.failed_agent,
+                    "error": str(error)
+                }
+                st.error(
+                    f"Agent Team stopped at {error.failed_agent}. "
+                    f"{len(error.completed)} completed step(s) are retained below."
+                )
             except Exception as error:
-                st.error("Agent Team stopped: " + str(error))
-                st.caption("A failed run may still have used API credits for requests completed before the error.")
+                st.session_state["fahim_agent_team_status"] = {
+                    "state": "failed",
+                    "completed": len(st.session_state.get("fahim_agent_team_results", [])),
+                    "total": len(AGENT_STAGES),
+                    "failed_agent": "Input / orchestration",
+                    "error": str(error)
+                }
+                st.error("Agent Team could not complete: " + str(error))
 
     team_results = st.session_state.get("fahim_agent_team_results", [])
+    team_status = st.session_state.get("fahim_agent_team_status", {})
+    if team_status:
+        completed = team_status.get("completed", 0)
+        total = team_status.get("total", len(AGENT_STAGES))
+        state = team_status.get("state", "unknown")
+        st.caption(
+            f"Agent progress: {completed}/{total} completed · Status: {state}"
+            + (
+                f" · Failed at: {team_status.get('failed_agent')}"
+                if team_status.get("failed_agent") else ""
+            )
+        )
+
     if team_results:
         st.divider()
         st.markdown("### Agent activity report")
@@ -2229,6 +2477,7 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
         report_payload = {
             "business": st.session_state.get("fahim_agent_team_prospect", {}),
             "agents": team_results,
+            "run_status": team_status,
             "notice": "Draft analysis only. Verify facts and manually approve any outreach. No message was sent."
         }
         st.download_button(
@@ -2239,9 +2488,12 @@ with st.expander("🤖 FAHIM AI Agent Team — business growth workspace", expan
             use_container_width=True
         )
         st.caption(
-            "Results remain in this app session and can be downloaded. "
-            "They are not yet saved to a dedicated persistent Agent database."
+            "Completed outputs remain available in this Streamlit session, even if a later agent fails. "
+            "Download the JSON report to keep a copy beyond this session. Nothing is sent."
         )
+
+
+render_pipeline(supabase=supabase)
 
 
 # ================================================================

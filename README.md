@@ -1,137 +1,136 @@
-# 🤖 FAHIM CUSTOM AI AGENT BUILDER PRO
+# FAHIM AI — Personal Business Workspace
 
-### Build Your Own Personal AI Assistant
+**FAHIM AI v6.5-beta** is an existing Streamlit application for AI-assisted work, business research and the Fahim Graphic Design lead workflow. This branch extends the current application; it is not a rebuild.
 
-Create your own AI assistant using your personal profile, business information, skills, and custom instructions.
+## Core capabilities
 
-## 💼 Business Growth Workspace
+- Multi-provider chat through configured NaraRouter, Gemini, Groq, OpenRouter and Claude integrations.
+- Free-first Auto routing through configured NaraRouter, Groq and zero-published-price OpenRouter models. Provider pricing can change; set spending limits with each provider.
+- Conversation context, file uploads, web search and image search.
+- Client Finder for Portugal and UK business candidates. A candidate is retained only after a public website fetch and category-term match.
+- Lead Pipeline with statuses, follow-up drafts, JSON backup/restore and optional Supabase persistence.
+- Seven-stage Agent Team that retains completed outputs if a later stage fails.
+- Restricted public URL fetching that blocks local/private/reserved destinations, validates redirects and limits response size.
 
-FAHIM AI includes a revenue-focused Client Finder for Fahim Graphic Design.
+The app does not send emails, WhatsApp messages or social DMs, publish designs, or purchase services.
 
-- Search public web results for independent businesses in Portugal or the UK.
-- Target cafes/restaurants, salons/barbers, gyms, boutiques and other small businesses.
-- Review source links and search snippets before treating a result as a lead.
-- Prepare a tailored outreach prompt for each prospect.
-- No automatic messages are sent.
-- Search results are leads to verify, not confirmed buying intent.
+## Seven-agent workflow
 
-The app's Auto provider routing excludes Claude because Claude API use may incur charges. OpenRouter discovery only selects models whose published prompt and completion prices are both zero. This is a pricing filter, not a guarantee against every possible provider-side charge; keep provider spending limits enabled.
+1. **Research Agent** — supplied facts, sources and evidence gaps.
+2. **Business Strategy Agent** — service fit and value proposition.
+3. **Lead Discovery Agent** — further public evidence to seek; no fabricated leads.
+4. **Lead Qualification Agent** — transparent evidence/readiness scoring.
+5. **Outreach Agent** — first-contact draft.
+6. **Follow-up Agent** — conditional follow-up plan and draft.
+7. **Performance Analysis Agent** — supplied outcome analysis or a tracking framework.
 
-## 🤖 FAHIM AI Agent Team
+Transient provider failures receive one bounded retry. Auto routing falls through the configured free-first providers. Completed agent stages remain in Streamlit session state and can be downloaded as a partial JSON report. Agent-run history is not yet stored in a dedicated database table.
 
-The existing Streamlit app now includes an approval-first five-agent workflow:
+See [AGENT_TEAM_README.md](AGENT_TEAM_README.md).
 
-- Business Analyst
-- Creative Director
-- Design Strategist
-- Sales Manager
-- Chief Agent quality review
+## Prospect evidence and scoring
 
-It can use a Client Finder result or a manually entered business prospect, then produces a structured analysis, design brief and outreach draft. It makes five separate model requests per run, so provider costs and quotas must be checked before use. It does not send messages or publish designs. See [AGENT_TEAM_README.md](AGENT_TEAM_README.md).
+Client Hunter and Client Finder separate fetched page evidence from AI suggestions. The evidence score measures research completeness, not purchase intent or conversion probability. Text/HTML checks do not verify visual design quality. Manually inspect the website and current creative assets before contacting a business.
 
-## 🚀 Features
+Public email addresses, phone numbers and social links are included only when found on the checked public page. A search result or website fetch does not prove buying intent.
 
-- Create personalized AI assistants.
-- Paste your own personal or business profile.
-- Customize assistant name and role.
-- Choose response language.
-- Select communication style.
-- Add custom AI instructions.
-- Chat with your AI assistant.
-- View conversation history.
-- Download conversations as text files.
-- Free open-source AI model.
-- No paid AI API key required.
+See [CLIENT_HUNTER_README.md](CLIENT_HUNTER_README.md).
 
-## 🧠 AI Model
+## Private workspace access
 
-Powered by:
+The app requires a shared workspace password configured in Streamlit Secrets.
 
-`google/flan-t5-small`
+For Streamlit Community Cloud, open **Settings → Secrets** and add:
 
-Model provided by Hugging Face Transformers.
-
-## 🛠️ Technologies
-
-- Python 3.11
-- Streamlit
-- Hugging Face Transformers
-- PyTorch
-- SentencePiece
-
-## 📂 Project Structure
-
-```text
-fahim-custom-ai-agent-builder/
-│
-├── app.py
-├── requirements.txt
-├── runtime.txt
-└── README.md
+```toml
+APP_PASSWORD = "replace-with-a-long-random-password"
 ```
 
-## ⚙️ Installation
+Use a long, unique password. Never commit it to GitHub or put it in source code. If `APP_PASSWORD` is missing, the app remains locked. A successful login is remembered for the current Streamlit session only. This is shared-password access control, not individual accounts or role-based authentication.
 
-Install the dependencies:
+## Supabase configuration
+
+Configure these values in Streamlit Secrets:
+
+```toml
+SUPABASE_URL = "https://your-project.supabase.co"
+SUPABASE_SECRET_KEY = "your-server-side-service-role-key"
+```
+
+Keep the server-side key secret. Do not expose it in client-side code.
+
+### Chat history
+
+The existing table is preserved:
+
+`chat_history(session_id, role, content, created_at)`
+
+Chat sessions use a UUID in the `?chat=` URL parameter. On a first visit without that parameter, the app attempts to restore the most recently active conversation from the existing table.
+
+### Lead persistence
+
+The additive migration is at:
+
+`supabase/migrations/20261222_create_fahim_leads.sql`
+
+After reviewing it, run it in the Supabase SQL Editor to create `public.fahim_leads`. It does not alter or delete `chat_history` or any other existing table. Row-level security is enabled and no public policies are created. The app needs the server-side Supabase key to read/write leads.
+
+Until the migration is applied and the server-side key is configured, lead storage falls back to the current Streamlit session and JSON backup/restore.
+
+## Installation
+
+Python 3.11 is recommended.
 
 ```bash
 pip install -r requirements.txt
-```
-
-Run the application:
-
-```bash
 streamlit run app.py
 ```
 
-## ☁️ Deployment
+## Automated checks
 
-Deploy using Streamlit Community Cloud:
+The upgrade branch includes a GitHub Actions workflow that compiles the Python modules and runs regression tests:
 
-https://share.streamlit.io/
+```bash
+python -m compileall -q app.py agent_team.py client_hunter.py pipeline.py safe_web.py
+python -m unittest discover -v
+```
 
-Select your GitHub repository and set:
+## Project structure
 
-Main file path: `app.py`
+```text
+app.py
+agent_team.py
+client_hunter.py
+pipeline.py
+safe_web.py
+requirements.txt
+AGENT_TEAM_README.md
+CLIENT_HUNTER_README.md
+supabase/migrations/
+tests/
+.github/workflows/
+```
 
-## 👨‍💻 Developer
+## Known limitations
 
-**Mahfijur Rahman Fahim**
+- The shared password gate is not a full identity or role-based access system.
+- Chat persistence requires the existing Supabase `chat_history` table.
+- Lead persistence requires applying the new SQL migration and configuring the server-side key.
+- Agent-run history is downloadable but not yet persisted in a dedicated database table.
+- Website scores are heuristics based on page HTML/text; they do not measure visual quality, purchase intent or likelihood to convert.
+- AI output can be inaccurate and must be reviewed.
+- Public website fetches may fail because of rate limits, site restrictions or safe-URL validation.
 
-Brand: FAHIM GRAPHIC DESIGN
+## Developer
 
+**Mahfijur Rahman Fahim**  
+Brand: **FAHIM GRAPHIC DESIGN**  
 Location: Portugal
 
-## 🌐 Portfolio
+Portfolio: https://mahfijurrahmanfahim-ctrl.github.io/fahim-graphic-design-portfolio/
 
-https://mahfijurrahmanfahim-ctrl.github.io/fahim-graphic-design-portfolio/
+Fiverr services:
+- Restaurant menu design: https://www.fiverr.com/s/X00EVme
+- Social media design: https://www.fiverr.com/s/qbbQr6y
 
-## 🎨 Fiverr Services
-
-Restaurant Menu Design:
-
-https://www.fiverr.com/s/X00EVme
-
-Social Media Design:
-
-https://www.fiverr.com/s/qbbQr6y
-
-## 📌 Project Vision
-
-To make personalized AI assistant creation accessible to everyone.
-
-Users can provide their own information and configure an assistant for personal, professional, and business tasks.
-
-## ⚠️ Limitations
-
-- Profiles are not permanently stored.
-- Conversation history is session-based.
-- Free hosting has resource limitations.
-- The AI model may produce inaccurate answers.
-- No user authentication or private account system yet.
-
----
-
-**FAHIM CUSTOM AI AGENT BUILDER PRO**
-
-Creative Design. Professional Results.
+**Creative Design. Professional Results.**
