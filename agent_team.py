@@ -3,9 +3,23 @@
 Each role is a separate model call. No external messages are sent and no files,
 accounts, or payments are changed by this module.
 """
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional
 
 AgentCall = Callable[[list], str]
+StepCallback = Callable[[dict], None]
+
+
+class AgentTeamError(RuntimeError):
+    """Failure that preserves all completed stages for the caller."""
+
+    def __init__(self, failed_agent: str, completed: List[dict], cause: Exception):
+        self.failed_agent = failed_agent
+        self.completed = list(completed)
+        self.cause = cause
+        super().__init__(
+            f"{failed_agent} failed: {type(cause).__name__}: {cause}"
+        )
+
 
 AGENT_STAGES = [
     {
@@ -66,7 +80,11 @@ AGENT_STAGES = [
 ]
 
 
-def run_agent_team(prospect: Dict[str, str], call_model: AgentCall) -> List[dict]:
+def run_agent_team(
+    prospect: Dict[str, str],
+    call_model: AgentCall,
+    on_step: Optional[StepCallback] = None,
+) -> List[dict]:
     """Run the five specialist roles sequentially and return auditable outputs."""
     required = ("business_name", "website", "evidence")
     missing = [key for key in required if not str(prospect.get(key, "")).strip()]
@@ -117,9 +135,12 @@ def run_agent_team(prospect: Dict[str, str], call_model: AgentCall) -> List[dict
             },
             {"role": "user", "content": prompt},
         ]
-        answer = call_model(messages)
-        if not isinstance(answer, str) or not answer.strip():
-            raise RuntimeError(stage["name"] + " returned an empty response.")
+        try:
+            answer = call_model(messages)
+            if not isinstance(answer, str) or not answer.strip():
+                raise RuntimeError(stage["name"] + " returned an empty response.")
+        except Exception as error:
+            raise AgentTeamError(stage["name"], outputs, error) from error
         item = {
             "step": index,
             "agent": stage["name"],
@@ -127,6 +148,8 @@ def run_agent_team(prospect: Dict[str, str], call_model: AgentCall) -> List[dict
             "output": answer.strip(),
         }
         outputs.append(item)
+        if on_step:
+            on_step(dict(item))
         previous += (
             "\n\n### " + stage["name"] + "\n" + answer.strip()
         )
