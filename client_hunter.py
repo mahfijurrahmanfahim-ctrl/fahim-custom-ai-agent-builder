@@ -154,24 +154,26 @@ def build_offer(page, is_food):
             "No clear HTML-level gap was detected. Do not claim a design problem; "
             "manually inspect the website and current visuals before proposing a service."
         )
-    first = observations[0]
     if is_food and not page["flags"]["menu_or_services_text_present"]:
+        observation = "No menu/services wording was found in the fetched homepage text."
         return (
-            first + " AI suggestion: check whether the menu is available on another "
+            observation + " AI suggestion: check whether the menu is available on another "
             "page or as a PDF before offering menu design."
         )
     if not page["flags"]["social_link_present"]:
+        observation = "No Instagram/Facebook link was found in the fetched page."
         return (
-            first + " AI suggestion: inspect the business's active social profiles "
+            observation + " AI suggestion: inspect the business's active social profiles "
             "before proposing matching social graphics."
         )
     if not page["flags"]["mobile_viewport_present"]:
+        observation = "No mobile viewport meta tag was found in the fetched HTML."
         return (
-            first + " AI suggestion: manually review mobile presentation before "
+            observation + " AI suggestion: manually review mobile presentation before "
             "proposing a mobile-first visual refresh."
         )
     return (
-        first + " AI suggestion: visually inspect the page and propose only a "
+        observations[0] + " AI suggestion: visually inspect the page and propose only a "
         "service that addresses a confirmed issue."
     )
 
