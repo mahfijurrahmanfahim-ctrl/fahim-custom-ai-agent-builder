@@ -1502,7 +1502,7 @@ def call_provider_with_retries(provider_name, function, messages, max_attempts=2
                     marker in message
                     for marker in (
                         "http 429", "rate limit", "too many requests",
-                        "resource exhausted", "timed out", "timeout",
+                        "resource exhausted", "resource_exhausted", "timed out", "timeout",
                         "temporarily unavailable", "connection reset"
                     )
                 )
@@ -1543,6 +1543,14 @@ def run_text_providers(messages):
         )
         answer, model = call_provider_with_retries("Gemini", generate_gemini, prompt, max_attempts=2)
         st.session_state.last_provider = "Gemini"
+        st.session_state.last_model = model
+        return answer
+
+    if selected == "Claude":
+        answer, model = call_provider_with_retries(
+            "Claude", generate_claude, messages, max_attempts=2
+        )
+        st.session_state.last_provider = "Claude"
         st.session_state.last_model = model
         return answer
 
